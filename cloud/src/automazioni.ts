@@ -15,6 +15,7 @@
  */
 import { type Ctx, NotFoundError, ValidationError } from "../../finance/src/context.ts";
 import { type Db, stmt } from "../../finance/src/db/types.ts";
+import { leggiRegoleSpese, REGOLE_SPESE, type RegoleSpese } from "../../finance/src/domain/spese.ts";
 import { type JobRecord, type JobStore, reopenFailedJob, runJob } from "../../finance/src/jobs/executor.ts";
 import { budgetStatus } from "../../finance/src/services/budgets.ts";
 import { detectManualMatches } from "../../finance/src/services/manual-matching.ts";
@@ -122,12 +123,21 @@ export async function notify(
   ]);
 }
 
+/** Limite del mese e spese fisse scelti nell'app (riga `spese` di `cloud_impostazioni`), uguali su tutti i dispositivi. */
+export async function regoleSpese(db: Db): Promise<RegoleSpese> {
+  const r = await db.first<{ valore: string }>(
+    "SELECT valore FROM cloud_impostazioni WHERE chiave = 'spese'",
+  );
+  return (r && leggiRegoleSpese(JSON.parse(r.valore))) ?? REGOLE_SPESE;
+}
+
 const HANDLERS: Record<string, (a: Automazioni, key: string) => Promise<unknown>> = {
   abbinamenti: (a) => detectManualMatches(a.ctx),
   abbinamenti_cattura: (a) => detectCatturaMatches(a.ctx),
   budget: async (a, key) => {
     const month = key.slice("budget:".length, "budget:".length + 7);
-    const over = (await budgetStatus(a.ctx, month, "EUR")).lines.filter((l) => l.overBudget);
+    const regole = await regoleSpese(a.ctx.db);
+    const over = (await budgetStatus(a.ctx, month, "EUR", regole)).lines.filter((l) => l.overBudget);
     for (const l of over)
       await notify(a, {
         chiave: `budget:${month}:${l.scope}:${l.target ?? "-"}`,

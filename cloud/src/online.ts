@@ -21,6 +21,7 @@
  */
 import { queryMoney } from "../../app/bridge/cuore_money_query.mts";
 import type { Db } from "../../finance/src/db/types.ts";
+import { REGOLE_SPESE, type RegoleSpese } from "../../finance/src/domain/spese.ts";
 
 export const ONLINE_META = '<meta name="cuore-online" content="reali">';
 export const WRITES_META = '<meta name="cuore-scritture" content="reali">';
@@ -49,6 +50,9 @@ export const FINANCE_OPS: ReadonlySet<string> = new Set([
   "classifica",
   "aggiungi_acquisto",
   "segna_acquisto",
+  "crea_obiettivo",
+  "versa_obiettivo",
+  "stato_obiettivo",
   "pubblica_regole",
   "classifica_tutte",
   "aggiorna_banca",
@@ -63,6 +67,7 @@ export const PROMEMORIA_OPS: ReadonlySet<string> = new Set([
   "promemoria_imposta",
   "appunti_stato",
   "appunti_scrivi",
+  "imposta_spese",
 ]);
 const REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{7,99}$/;
 
@@ -159,7 +164,12 @@ function aggiornamento(feed: Rec): Rec {
  * Feed `cuore.money.feed/1` dal motore nel Durable Object. Solo consultazioni (`runQuery` apre il database in sola
  * lettura: `readOnlyDb` rifiuta le scritture). `attesa` = migrazione M3 non ancora arrivata: nessun dato, dichiarato.
  */
-export async function moneyFeed(db: Db, now: Date, attesa: boolean): Promise<Rec> {
+export async function moneyFeed(
+  db: Db,
+  now: Date,
+  attesa: boolean,
+  regole: RegoleSpese = REGOLE_SPESE,
+): Promise<Rec> {
   const generato = romaIso(now);
   const feed: Rec = {
     schema: MONEY_SCHEMA,
@@ -185,13 +195,14 @@ export async function moneyFeed(db: Db, now: Date, attesa: boolean): Promise<Rec
   }
   let out: Rec;
   try {
-    out = await queryMoney(db, feed.oggi as string);
+    out = await queryMoney(db, feed.oggi as string, { regole });
   } catch {
     errori.push({ ambito: "lettura", messaggio: "consultazione non riuscita" });
     return feed;
   }
   feed.sola_lettura_verificata = true;
   feed.periodo = out.periodo;
+  feed.regole_spese = regole;
   const ops = (out.operazioni ?? {}) as Rec;
   for (const op of EXPECTED_OPS) {
     let env = ops[op] as Rec | undefined;

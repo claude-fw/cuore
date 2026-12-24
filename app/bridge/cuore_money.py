@@ -201,6 +201,7 @@ def validate(op, data):
             _need(p, x.get("estimatedMinor") is None or _is_int(x.get("estimatedMinor")), w + ".estimatedMinor")
             _need(p, x.get("priority") is None or _is_int(x.get("priority")), w + ".priority")
             _need(p, x.get("status") in ("idea", "planned", "purchased", "cancelled"), w + ".status")
+            _need(p, x.get("transactionId") is None or isinstance(x.get("transactionId"), str), w + ".transactionId")
         _list_of(p, data.get("goals"), "planning.goals", goal)
         _list_of(p, data.get("purchases"), "planning.purchases", purchase)
     elif op == "transactions":
@@ -293,7 +294,7 @@ TREND_FIELDS = {"currency", "income", "netSpending", "unclassifiedOut", "unclass
                 "spendingByCategory"}
 GOAL_FIELDS = {"id", "name", "currency", "targetMinor", "deadline", "status", "allocatedMinor", "remainingMinor",
                "progressBp", "reached"}
-PURCHASE_FIELDS = {"id", "title", "currency", "estimatedMinor", "priority", "status", "goalId"}
+PURCHASE_FIELDS = {"id", "title", "currency", "estimatedMinor", "priority", "status", "goalId", "transactionId"}
 
 def _freshness(feed):
     """Aggiornamento dei dati (non della lettura): ultimo movimento e ultima importazione riuscita, avvisi di dati vecchi."""

@@ -37,6 +37,7 @@ import {
   aggiornaBancaSeServe,
   notify,
   plan,
+  regoleSpese,
   runDue,
 } from "./automazioni.ts";
 import {
@@ -204,9 +205,10 @@ export class FinanceVetrina extends DurableObject {
   #feedPronto: { chiave: string; feed: Record<string, unknown> } | null = null;
   async #moneyFeed(): Promise<Record<string, unknown>> {
     const giorno = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
-    const chiave = `${await readWriteSeq(this.#db)}|${giorno}`;
+    const spese = await regoleSpese(this.#db);
+    const chiave = `${await readWriteSeq(this.#db)}|${giorno}|${JSON.stringify(spese)}`;
     if (this.#feedPronto?.chiave === chiave) return this.#feedPronto.feed;
-    const feed = await moneyFeed(this.#db, new Date(), false);
+    const feed = await moneyFeed(this.#db, new Date(), false, spese);
     this.#feedPronto = feed.esito === "non_disponibile" ? null : { chiave, feed };
     return feed;
   }

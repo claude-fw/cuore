@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Ritiro del backup di CUORE online sul Mac, 8:00 e 20:00 (se il Mac è in stop parte al risveglio). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>cloud.cuore.ritiro-backup</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/TUO-UTENTE/Developer/cuore/app/bridge/ritira_backup_cloud.sh</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Hour</key><integer>20</integer><key>Minute</key><integer>0</integer></dict>
+  </array>
+  <key>RunAtLoad</key><false/>
+  <key>ProcessType</key><string>Background</string>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardOutPath</key><string>/Users/TUO-UTENTE/Library/Logs/Cloud/cuore-ritiro-backup.log</string>
+  <key>StandardErrorPath</key><string>/Users/TUO-UTENTE/Library/Logs/Cloud/cuore-ritiro-backup.err.log</string>
+</dict>
+</plist>

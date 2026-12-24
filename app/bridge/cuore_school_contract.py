@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -117,6 +118,29 @@ def validate_page(doc, name=None):
     return p
 
 
+_HOUR = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def valid_timetable(o):
+    """Orario settimanale `{"giorni": {"1".."6": [{"materia": chiave, "nota": testo | null}, ...]}}` (1 = lunedi', al massimo
+    10 ore al giorno), con `ore` facoltativo = inizio e fine di ogni ora `[["08:00", "09:00"], ...]` in ordine. Arriva dal file privato del titolare, mai dal repository."""
+    if not isinstance(o, dict) or not set(o) <= {"giorni", "ore"}:
+        return False
+    if "ore" in o:
+        hs = o["ore"]
+        if not isinstance(hs, list) or not 0 < len(hs) <= 10 or not all(
+                isinstance(h, list) and len(h) == 2 and all(isinstance(t, str) and _HOUR.match(t) for t in h) for h in hs):
+            return False
+        flat = [t for h in hs for t in h]
+        if flat != sorted(flat):
+            return False
+    g = o.get("giorni")
+    return isinstance(g, dict) and bool(g) and all(
+        k in ("1", "2", "3", "4", "5", "6") and isinstance(hs, list) and 0 < len(hs) <= 10 and all(
+            isinstance(h, dict) and set(h) == {"materia", "nota"} and isinstance(h["materia"], str) and 0 < len(h["materia"]) <= 40
+            and (h["nota"] is None or (isinstance(h["nota"], str) and 0 < len(h["nota"]) <= 60)) for h in hs) for k, hs in g.items())
+
+
 def validate_feed(feed):
     """Problemi strutturali del feed intero (vuoto = conforme al contratto). Usato dai test e da consumatori esterni."""
     p = []
@@ -143,6 +167,8 @@ def validate_feed(feed):
     fr = feed.get("freschezza")
     if not (isinstance(fr, dict) and isinstance(fr.get("disponibile"), bool) and fr.get("stato") in FRESHNESS_STATES):
         p.append("freschezza: disponibile (booleano) e stato ammesso obbligatori")
+    if "orario" in feed and not valid_timetable(feed["orario"]):
+        p.append("orario: giorni 1-6 con ore {materia, nota} attesi")
     if feed.get("esito") == "completo" and (feed.get("errori") or not feed.get("pagine")):
         p.append("esito 'completo' incoerente con errori o pagine assenti")
     return p

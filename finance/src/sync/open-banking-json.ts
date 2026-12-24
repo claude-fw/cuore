@@ -187,9 +187,14 @@ function parsePayload(text: string, ctx: ParseContext): ParseResult {
     const code = isObj(t.bank_transaction_code) ? t.bank_transaction_code : null;
     const description =
       remittance.join(" ") || str(code?.description) || str(party?.name) || "(senza descrizione)";
+    // codice operazione e categoria del negozio (MCC) si tengono entrambi: le regole li cercano con `contains`
     const sourceType =
-      [str(code?.code), str(code?.sub_code)].filter(Boolean).join("/") ||
-      (str(t.merchant_category_code) ? `MCC ${str(t.merchant_category_code)}` : null);
+      [
+        [str(code?.code), str(code?.sub_code)].filter(Boolean).join("/"),
+        str(t.merchant_category_code) ? `MCC ${str(t.merchant_category_code)}` : "",
+      ]
+        .filter(Boolean)
+        .join(" ") || null;
     transactions.push({
       line,
       raw,

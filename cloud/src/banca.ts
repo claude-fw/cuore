@@ -75,8 +75,9 @@ const eur = (minor: number) => (minor / 100).toFixed(2);
 /**
  * Salvadanaio che la banca non condivide (es. deposito Revolut): ogni passaggio «conto deposito» visibile sul conto,
  * dopo l'ultimo movimento vero del deposito, si ricopia nel deposito con il segno opposto (id `specchio:<id>`, quindi
- * mai due volte), e il saldo del deposito si stima: ultimo saldo osservato + passaggi successivi. Gli interessi (pochi
- * centesimi) non si vedono: li corregge il prossimo estratto.
+ * mai due volte), e il saldo del deposito si stima: ultimo saldo VERO (estratto o a mano) + tutti i passaggi successivi.
+ * Mai dalla stima precedente: un passaggio fatto la sera, arrivato dopo la stima del suo giorno, andrebbe perso.
+ * Gli interessi (pochi centesimi) non si vedono: li corregge il prossimo estratto.
  */
 export async function specchiaDeposito(ctx: Ctx, conto: string, deposito: string, oggi: string) {
   const ultimoVero =
@@ -107,8 +108,10 @@ export async function specchiaDeposito(ctx: Ctx, conto: string, deposito: string
       ),
     });
   const base = await ctx.db.first<{ d: string; b: number }>(
-    `SELECT as_of_date AS d, balance_minor AS b FROM balance_observations
-     WHERE account_id = ? AND as_of_date < ? ORDER BY as_of_date DESC, created_at DESC LIMIT 1`,
+    `SELECT o.as_of_date AS d, o.balance_minor AS b FROM balance_observations o
+       LEFT JOIN import_runs r ON r.id = o.import_run_id
+     WHERE o.account_id = ? AND o.as_of_date <= ? AND COALESCE(r.file_name, '') NOT LIKE 'saldo-stimato-%'
+     ORDER BY o.as_of_date DESC, o.created_at DESC LIMIT 1`,
     [deposito, oggi],
   );
   if (base === null) return;

@@ -106,6 +106,28 @@ export async function allocateToGoal(
   return id;
 }
 
+/** Cambio di stato di un obiettivo («cancelled» = tolto dalla lista): la riga e gli accantonamenti restano. */
+export async function setGoalStatus(ctx: Ctx, goalId: string, status: Goal["status"]): Promise<void> {
+  if (!["active", "paused", "reached", "cancelled"].includes(status))
+    throw new ValidationError(`stato non valido: ${status}`);
+  const before = await ctx.db.first<Goal>("SELECT * FROM savings_goals WHERE id = ?", [goalId]);
+  if (before === null) throw new NotFoundError("obiettivo", goalId);
+  const seq = await readWriteSeq(ctx.db);
+  const at = ctx.now();
+  await commitGuarded(ctx.db, seq, [
+    stmt("UPDATE savings_goals SET status = ?, updated_at = ? WHERE id = ?", status, at, goalId),
+    auditStatement({
+      at,
+      actor: "user",
+      action: "update",
+      entity: "savings_goal",
+      entityId: goalId,
+      before: { status: before.status },
+      after: { status },
+    }),
+  ]);
+}
+
 export async function listGoalsWithProgress(ctx: Ctx): Promise<(Goal & { progress: GoalProgress })[]> {
   const goals = await ctx.db.all<Goal>("SELECT * FROM savings_goals ORDER BY created_at, id");
   const allocations = await ctx.db.all<{ goal_id: string; amount_minor: number }>(

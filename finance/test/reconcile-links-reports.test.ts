@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { stmt } from "../src/db/types.ts";
 import { addManualBalance } from "../src/services/balances.ts";
 import { classifyTransactions, publishRuleSet } from "../src/services/classification.ts";
-import { decideLink, detectLinks, listLinks } from "../src/services/links.ts";
+import { confirmSafeTransfers, decideLink, detectLinks, listLinks } from "../src/services/links.ts";
 import {
   addFxRate,
   allocateToGoal,
@@ -269,5 +269,39 @@ describe("pianificazione e liquidita'", () => {
       (await liquidity(env.ctx, "2026-01-31")).find((l) => l.accountId === "conto")?.certainty,
       "conflict",
     );
+  });
+});
+
+describe("conferma automatica dei trasferimenti sicuri", () => {
+  const prepara = async (institution: boolean) => {
+    const env = await setupWithAccounts();
+    if (institution) {
+      await env.db.batch([
+        stmt("INSERT INTO institutions (id, name, created_at) VALUES ('i1', 'Istituto DEMO', '2026-01-01')"),
+        stmt("UPDATE accounts SET institution_id = 'i1' WHERE id IN ('conto', 'carta')"),
+      ]);
+    }
+    await importTx(env, "conto", [row("2026-01-07", "-50.00", "Giro DEMO", { id: "A1" })]);
+    await importTx(env, "carta", [row("2026-01-07", "50.00", "Giro DEMO", { id: "B1" })]);
+    assert.equal((await detectLinks(env.ctx)).transfersProposed, 1);
+    return env;
+  };
+
+  it("stesso istituto: confermato da solo e classificato come trasferimento", async () => {
+    const env = await prepara(true);
+    assert.equal(await confirmSafeTransfers(env.ctx), 1);
+    assert.equal((await listLinks(env.ctx, "confirmed")).length, 1);
+    const kinds = await env.db.all<{ kind: string }>("SELECT kind FROM current_classifications");
+    assert.deepEqual(
+      kinds.map((k) => k.kind),
+      ["transfer", "transfer"],
+    );
+    assert.equal(await confirmSafeTransfers(env.ctx), 0, "niente da rifare");
+  });
+
+  it("istituto non dichiarato: resta una proposta", async () => {
+    const env = await prepara(false);
+    assert.equal(await confirmSafeTransfers(env.ctx), 0);
+    assert.equal((await listLinks(env.ctx, "proposed")).length, 1);
   });
 });

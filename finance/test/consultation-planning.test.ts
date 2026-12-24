@@ -115,10 +115,10 @@ describe("consultazione: categorie e pianificazione", () => {
         "estimatedMinor",
         "goalId",
         "id",
-        "linkedToTransaction",
         "priority",
         "status",
         "title",
+        "transactionId",
       ]);
     }
   });

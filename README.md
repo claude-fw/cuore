@@ -108,6 +108,9 @@ Two routes, both included:
   debts with people (who owes what, with history), a shopping list.
 - **Bank sync** through [Enable Banking](https://enablebanking.com) (PSD2, read-only): balances and transactions are read
   automatically twice a day and when the app is opened, if the last read is older than 3 hours.
+- **Three spending groups**: only everyday expenses count against the budget; fixed ones (subscriptions) and big planned
+  ones are recognised and shown apart.
+- New bank movements are classified as soon as they arrive, using your rules and the shop's category code.
 - **Cash**: two pockets (wallet and safe); expenses are added in seconds and never duplicated.
 - Corrections and cancellations always keep a reason and the history: nothing is deleted silently.
 - **Privacy switch**: an eye icon hides every amount with asterisks; charts stay readable without numbers.
@@ -116,6 +119,10 @@ Two routes, both included:
 - Grades with per-subject history and averages under *named* policies (weighted, simple), judgments such as
   «discreto» converted to numbers and kept out of the overall average, absences, homework, tests, notices, class
   materials with links to the originals, per-subject study agents for Claude.
+- **Weekly timetable** from a private file on your Mac, next to that day's tests and homework.
+- **Files and notices** (optional, off until you configure it): Classroom attachments saved per subject with their text
+  extracted locally (PDF, Office, images, audio), and ClasseViva notices with their text. Reading a notice marks it as
+  read on ClasseViva.
 - A local **Registry** (SQLite, append-only, raw → normalised → derived layers) so nothing the school deletes is lost.
 - Personal additions from the phone: homework done, personal commitments, notes with optional reminders.
 

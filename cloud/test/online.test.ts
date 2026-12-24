@@ -185,6 +185,19 @@ describe("CUORE online con i dati veri (solo dati sintetici)", () => {
     assert.equal(s.doc.finance.consultazione_ok, true, "anche la ricerca v8 risponde sui dati non sintetici");
   });
 
+  it("limite del mese e spese fisse: salvati online e uguali nel feed di ogni dispositivo", async () => {
+    const regole = async () => (await get(mf, "/api/money")).doc.regole_spese;
+    const prima = await regole();
+    assert.equal(prima.tetto, 100);
+    const nuove = { tetto: 80, fisse: [{ n: "Musica", v: 5, scuola: false }] };
+    const imposta = (input: Doc, requestId: string) => esegui(mf, { op: "imposta_spese", requestId, input });
+    assert.deepEqual((await imposta(nuove, "spese-00001")).doc.risultato, nuove);
+    assert.deepEqual(await regole(), nuove);
+    assert.equal((await imposta({ tetto: 0, fisse: [] }, "spese-00002")).status, 422);
+    assert.deepEqual(await regole(), nuove, "un valore non valido non cambia nulla");
+    await imposta(prima, "spese-00003");
+  });
+
   it("scritture Finance dal telefono: requestId idempotente, correzione, annullamento, categoria, budget, contanti", async () => {
     const spesa = {
       accountId: conto,

@@ -261,7 +261,7 @@ class Dashboard(unittest.TestCase):
         for w in ("Fonti del registro", "finance.data_status", "anomalia dei dati", "Duplicati scartati", 'data-evt-filter="finance"'):
             self.assertIn(w, e, w)
         b = v["diag_banca"]
-        for w in ("rev-eur (Revolut)", "importata, collaudo su copia", "consenso in scadenza (5 giorni)", "parziale"):
+        for w in ("rev-eur (Revolut)", "importata, collaudo su copia", "consenso in scadenza (5 giorni)", "da guardare"):            # mai «parziale» (18/11)
             self.assertIn(w, b, w)
         self.assertNotIn("nessun collegamento automatico configurato", b)
         self.assertIn("sincronizzazione bancaria", v["eventi_banca"])

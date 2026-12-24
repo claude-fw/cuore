@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import type { webcrypto } from "node:crypto";
 import { describe, it } from "node:test";
 import { createAccount, createInstitution } from "../src/services/accounts.ts";
+import { publishRuleSet } from "../src/services/classification.ts";
 import { EnableBankingSource, type Transport } from "../src/sync/enable-banking.ts";
 import { encodePayload, openBankingJsonV1, PAYLOAD_SCHEMA } from "../src/sync/open-banking-json.ts";
 import { addDays, lastWindow, syncAccount, syncAccounts } from "../src/sync/runner.ts";
@@ -119,6 +120,7 @@ describe("sincronizzazione: pacchetto open-banking-json", () => {
         tx("t1", "2026-01-02", "1200.00", "CRDT"),
         tx("t2", "2026-01-03", "45.20", "DBIT", {
           bank_transaction_code: { code: "PMNT", sub_code: "CCRD" },
+          merchant_category_code: "5411",
         }),
         {
           ...tx("t3", "2026-01-04", "9.99", "DBIT"),
@@ -144,7 +146,7 @@ describe("sincronizzazione: pacchetto open-banking-json", () => {
     );
     assert.deepEqual(
       [r.transactions[1]?.counterparty, r.transactions[1]?.sourceType, r.transactions[2]?.sourceType],
-      ["Negozio Esempio", "PMNT/CCRD", "MCC 5812"],
+      ["Negozio Esempio", "PMNT/CCRD MCC 5411", "MCC 5812"],
     );
     assert.equal(r.excluded?.[0]?.sourceTxnId, "t4");
     assert.match(r.excluded?.[0]?.reason ?? "", /CNCL/);
@@ -232,6 +234,40 @@ describe("sincronizzazione: esecutore incrementale", () => {
     assert.deepEqual(
       { ...run },
       { parser_id: "open-banking-json", file_name: `sync:finto:2025-12-01..${TODAY}` },
+    );
+  });
+
+  it("i movimenti nuovi passano subito dalle regole pubblicate (MCC compreso)", async () => {
+    const env = await setupWithAccounts();
+    await publishRuleSet(env.ctx, {
+      schema: "cloud-finance-rules/1",
+      note: null,
+      categories: [{ id: "pasti", name: "Pasti", parent: null, budget_group: null }],
+      rules: [
+        {
+          id: "mcc-5812",
+          priority: 50,
+          description: "MCC ristoranti",
+          when: { all: [{ field: "source_type", op: "contains", value: "MCC 5812" }] },
+          assign: { kind: "expense", category: "pasti", confidence: "high" },
+        },
+      ],
+    });
+    const src = new FakeSource([
+      tx("p1", "2026-03-20", "9.00", "DBIT", { merchant_category_code: "5812" }),
+      tx("p2", "2026-03-21", "3.00", "DBIT"),
+    ]);
+    assert.equal((await sync(env, src)).status, "importata");
+    const rows = await env.db.all<{ kind: string; category_id: string | null; status: string }>(
+      `SELECT c.kind, c.category_id, c.status FROM transactions t
+       JOIN current_classifications c ON c.transaction_id = t.id ORDER BY t.source_txn_id`,
+    );
+    assert.deepEqual(
+      rows.map((r) => [r.kind, r.category_id, r.status]),
+      [
+        ["expense", "pasti", "auto"],
+        ["unknown", null, "needs_review"],
+      ],
     );
   });
 

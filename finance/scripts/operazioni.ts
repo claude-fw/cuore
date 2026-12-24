@@ -23,7 +23,13 @@ import {
   rejectManualMatch,
   reverseManualMatch,
 } from "../src/services/manual-matching.ts";
-import { createPlannedPurchase, setPurchaseStatus } from "../src/services/planning.ts";
+import {
+  allocateToGoal,
+  createGoal,
+  createPlannedPurchase,
+  setGoalStatus,
+  setPurchaseStatus,
+} from "../src/services/planning.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: ingresso JSON validato dai servizi
 export type Input = Record<string, any>;
@@ -52,6 +58,17 @@ export const OPS: Record<string, (ctx: Ctx, i: Input, o: OpOptions) => Promise<u
   crea_conto: (ctx, i) => createAccount(ctx, { holderRole: "owner", ...i } as never),
   classifica: (ctx, i) =>
     setClassification(ctx, i.id, i.tipo, i.categoria ?? null, i.nota ?? null).then(() => ({ id: i.id })),
+  // Obiettivi (v26): salvadanai virtuali, nessun denaro si sposta. `importo` negativo = soldi ripresi.
+  crea_obiettivo: (ctx, i) =>
+    createGoal(ctx, {
+      name: String(i.nome ?? "").trim(),
+      targetMinor: i.importo,
+      currency: i.valuta,
+      deadline: i.entro ?? null,
+    }).then((g) => ({ id: g.id })),
+  versa_obiettivo: (ctx, i) =>
+    allocateToGoal(ctx, i.id, i.importo, i.data).then((versamento) => ({ id: i.id, versamento })),
+  stato_obiettivo: (ctx, i) => setGoalStatus(ctx, i.id, i.stato).then(() => ({ id: i.id, stato: i.stato })),
   // Da comprare (brief 06/11): nuova voce della lista e cambio di stato (purchased richiede la transazione reale).
   aggiungi_acquisto: (ctx, i) => createPlannedPurchase(ctx, i as never),
   segna_acquisto: (ctx, i) =>

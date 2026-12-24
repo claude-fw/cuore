@@ -18,6 +18,7 @@ import {
   voidManualTransaction,
 } from "../src/services/manual.ts";
 import { reverseManualMatch } from "../src/services/manual-matching.ts";
+import { createPlannedPurchase, setPurchaseStatus } from "../src/services/planning.ts";
 import { count, freshDb, importTx, row, type TestEnv, testCtx } from "./helpers.ts";
 
 const RULES = {
@@ -297,6 +298,44 @@ describe("budget", () => {
     );
     return e;
   }
+
+  it("solo le spese di tutti i giorni consumano il budget: fisse e grosse restano fuori", async () => {
+    const e = await withSpending(); // 38,50 € di spese di tutti i giorni
+    const add = async (requestId: string, amountMinor: number, description: string) => {
+      const t = spesa({
+        requestId,
+        transactionDate: "2026-03-15",
+        amountMinor,
+        description,
+        confirmDuplicate: true,
+      });
+      const r = (await addManualTransaction(e.ctx, t)) as { id: string };
+      await setClassification(e.ctx, r.id, "expense", "svago");
+      return r.id;
+    };
+    await add("f1", -3000, "BUS - Azienda Trasporti DEMO"); // fissa
+    await add("f2", -150, "BUS - Azienda Trasporti DEMO"); // biglietto: di tutti i giorni
+    await add("f3", -10001, "Telefono DEMO"); // sopra il limite: grossa
+    const daLista = [await add("f4", -3000, "Cassa DEMO"), await add("f5", -2999, "Lego DEMO")]; // 30 € e poco meno
+    for (const id of daLista) {
+      const p = await createPlannedPurchase(e.ctx, { title: `Voce ${id}`, currency: "EUR" });
+      await setPurchaseStatus(e.ctx, p.id, "purchased", id);
+    }
+    await setBudget(e.ctx, {
+      scope: "total",
+      target: null,
+      validFrom: "2026-03",
+      currency: "EUR",
+      amountMinor: 6000,
+    });
+    const spent = async (r?: Parameters<typeof budgetStatus>[3]) =>
+      (await budgetStatus(e.ctx, "2026-03", "EUR", r)).lines[0]?.spentMinor;
+    assert.equal(
+      await spent({ tetto: 100, fisse: [{ n: "Bus di prova", v: 30, scuola: true }] }),
+      3850 + 150 + 2999,
+    );
+    assert.equal(await spent({ tetto: 200, fisse: [] }), 3850 + 150 + 2999 + 3000 + 10001);
+  });
 
   it("calcola speso per categoria (con sottocategorie), gruppo e totale; il resto a parte", async () => {
     const e = await withSpending();

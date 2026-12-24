@@ -562,7 +562,8 @@ async function planBalances(
         at,
       ),
     );
-    const different = existing.filter((e) => e.balance_minor !== b.balanceMinor);
+    // la stessa fonte riletta piu' tardi aggiorna il saldo (currentValues): da verificare solo fonti diverse
+    const different = existing.filter((e) => e.source_id !== sourceId && e.balance_minor !== b.balanceMinor);
     if (different.length > 0) {
       counts.reviews += 1;
       out.push(

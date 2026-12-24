@@ -38,7 +38,13 @@ import {
   rejectManualMatch,
   reverseManualMatch,
 } from "../../finance/src/services/manual-matching.ts";
-import { createPlannedPurchase, setPurchaseStatus } from "../../finance/src/services/planning.ts";
+import {
+  allocateToGoal,
+  createGoal,
+  createPlannedPurchase,
+  setGoalStatus,
+  setPurchaseStatus,
+} from "../../finance/src/services/planning.ts";
 import { applicaRegistro } from "./registro.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: ingresso JSON validato dai servizi
@@ -70,6 +76,17 @@ const WRITES: Record<string, Op> = {
   conferma_abbinamento: (ctx, i) => confirmManualMatch(ctx, i.collegamento),
   rifiuta_abbinamento: (ctx, i) => rejectManualMatch(ctx, i.collegamento, i.motivo),
   revoca_abbinamento: (ctx, i) => reverseManualMatch(ctx, i.collegamento, i.motivo),
+  // Obiettivi (v26): salvadanai virtuali, nessun denaro si sposta. `importo` negativo = soldi ripresi.
+  crea_obiettivo: (ctx, i) =>
+    createGoal(ctx, {
+      name: String(i.nome ?? "").trim(),
+      targetMinor: i.importo,
+      currency: i.valuta,
+      deadline: i.entro ?? null,
+    }).then((g) => ({ id: g.id })),
+  versa_obiettivo: (ctx, i) =>
+    allocateToGoal(ctx, i.id, i.importo, i.data).then((versamento) => ({ id: i.id, versamento })),
+  stato_obiettivo: (ctx, i) => setGoalStatus(ctx, i.id, i.stato).then(() => ({ id: i.id, stato: i.stato })),
   aggiungi_acquisto: (ctx, i) => createPlannedPurchase(ctx, i as never),
   // Regole di classificazione dal Mac: il file (dati personali: nomi dei negozi) arriva compresso (gzip, base64) per
   // stare nei 64 KiB delle scritture; si pubblica una nuova versione e si riclassifica tutto (le scelte a mano restano).

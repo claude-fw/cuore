@@ -407,7 +407,39 @@ class Authorize(unittest.TestCase):
         self.assertIn("Accesso bloccato", out)
 
 
+class AuthorizeDrive(unittest.TestCase):
+    def run_drive(self, scope):
+        m, kc = Mock(scope=scope), FakeKeychain()
+        self.addCleanup(m.close)
+        kc.d[(A.TOKEN_SERVICE, "refresh_token")] = "RT-CLASSROOM"
+        res = A.authorize("s@scuola.example", keychain=kc, out=lambda *_: None, open_url=m.browser(), timeout=10, post=post,
+                          endpoints=m.endpoints, drive=True)
+        return res, m, kc
+
+    def test_separate_token_and_only_drive_scope(self):
+        res, m, kc = self.run_drive([A.DRIVE_SCOPE])
+        self.assertTrue(res["ok"])
+        self.assertEqual(m.params["scope"], A.DRIVE_SCOPE)
+        self.assertEqual(kc.d[(A.TOKEN_SERVICE, "refresh_token")], "RT-CLASSROOM")
+        self.assertEqual(kc.d[(A.TOKEN_SERVICE, A.DRIVE_ACCOUNT)], RT)
+        self.assertEqual(A.token_provider(kc, post=post, endpoints=m.endpoints, account=A.DRIVE_ACCOUNT)(), AT)
+
+    def test_failure_never_revokes_classroom(self):
+        res, m, kc = self.run_drive([A.DRIVE_SCOPE, "https://www.googleapis.com/auth/drive"])
+        self.assertEqual(res["outcome"], "scope_mismatch")
+        self.assertEqual(m.paths("/revoke"), [])
+        self.assertNotIn((A.TOKEN_SERVICE, A.DRIVE_ACCOUNT), kc.d)
+
+
 class StatusRevoke(unittest.TestCase):
+    def test_revoke_removes_drive_token_too(self):
+        m, kc = Mock(), FakeKeychain()
+        self.addCleanup(m.close)
+        kc.d.update({(A.TOKEN_SERVICE, "refresh_token"): RT, (A.TOKEN_SERVICE, A.DRIVE_ACCOUNT): "RT-DRIVE"})
+        self.assertTrue(A.revoke(kc, out=lambda *_: None, post=post, endpoints=m.endpoints)["ok"])
+        self.assertEqual([f["token"] for _, f in m.paths("/revoke")], [RT, "RT-DRIVE"])
+        self.assertFalse([k for k in kc.d if k[0] == A.TOKEN_SERVICE])
+
     def test_status_online_reports_scopes_not_tokens(self):
         m = Mock(); self.addCleanup(m.close)
         kc = FakeKeychain(); kc.d[(A.TOKEN_SERVICE, "refresh_token")] = RT

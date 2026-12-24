@@ -209,6 +209,42 @@ describe("API di scrittura Finance (C2, sintetico)", () => {
     assert.equal(c.balanceMinor, 6750, "80,00 − 12,50; la spesa annullata non conta");
   });
 
+  it("Obiettivi: si creano, si versa, si riprende, si tolgono; la stessa richiesta non versa due volte", async () => {
+    const mf = await startWorker(script, CONFIG, certs);
+    const a = await post(mf, {
+      op: "crea_obiettivo",
+      input: { nome: "Cuffie DEMO", importo: 12000, valuta: "EUR" },
+      requestId: "obi-0000001",
+    });
+    assert.equal(a.status, 200, JSON.stringify(a.doc));
+    const id = a.doc.risultato.id;
+    const versa = {
+      op: "versa_obiettivo",
+      input: { id, importo: 500, data: "2026-11-02" },
+      requestId: "obi-0000002",
+    };
+    assert.equal((await post(mf, versa)).status, 200);
+    assert.equal((await post(mf, versa)).doc.ripetuta, true);
+    await post(mf, {
+      op: "versa_obiettivo",
+      input: { id, importo: -200, data: "2026-11-02" },
+      requestId: "obi-0000003",
+    });
+    const goal = async () =>
+      (
+        await post(mf, { op: "consulta", input: { operazione: "planning", oggi: "2026-11-02" } })
+      ).doc.risultato.data.goals.find((g: Doc) => g.id === id);
+    assert.equal((await goal()).allocatedMinor, 300);
+    const zero = await post(mf, {
+      op: "versa_obiettivo",
+      input: { id, importo: 0, data: "2026-11-02" },
+      requestId: "obi-0000004",
+    });
+    assert.equal(zero.status, 422);
+    await post(mf, { op: "stato_obiettivo", input: { id, stato: "cancelled" }, requestId: "obi-0000005" });
+    assert.equal((await goal()).status, "cancelled");
+  });
+
   it("Da comprare: aggiungi_acquisto e segna_acquisto con requestId (ripetuta = nessun doppione)", async () => {
     const mf = await startWorker(script, CONFIG, certs);
     const req = {

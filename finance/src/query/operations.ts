@@ -10,6 +10,7 @@ import { PENDING_MIGRATIONS } from "../db/migrations/007_manual_and_budgets.ts";
 import { SCHEMA_VERSION } from "../db/migrations/index.ts";
 import type { Db } from "../db/types.ts";
 import { isSupportedCurrency } from "../domain/money.ts";
+import type { RegoleSpese } from "../domain/spese.ts";
 import type { SummaryKind } from "../domain/summary.ts";
 import { isIsoDate } from "../domain/text.ts";
 import {
@@ -58,6 +59,8 @@ export interface QueryOptions {
    * quello della copia sintetica (attive + in attesa) e SOLO su un database con `meta.dataset = 'sintetico'` (D3a).
    */
   expectedSchemaVersion?: number;
+  /** limite e spese fisse per `budgets`; senza, quelli predefiniti (domain/spese.ts) */
+  regole?: RegoleSpese;
 }
 
 export const SYNTHETIC_QUERY_SCHEMA_VERSION = SCHEMA_VERSION + PENDING_MIGRATIONS.length;
@@ -183,7 +186,7 @@ export const OPERATIONS: readonly OperationSpec[] = [
   {
     name: "planning",
     description:
-      "Obiettivi di risparmio (stato dichiarato e avanzamento calcolato dagli accantonamenti) e acquisti pianificati (stima null = non registrata). Nessun id di movimenti o di Notion.",
+      "Obiettivi di risparmio (stato dichiarato e avanzamento calcolato dagli accantonamenti) e acquisti pianificati (stima null = non registrata; transactionId = movimento con cui e' stato comprato). Nessun id di Notion.",
     input: {},
     run: (db) => queryPlanning(db),
   },
@@ -345,7 +348,7 @@ export const OPERATIONS: readonly OperationSpec[] = [
   {
     name: "budgets",
     description:
-      "Limiti di spesa in vigore nel mese per valuta: budget, speso (solo uscite classificate e contabilizzate), residuo, superamento; a parte uscite da classificare, in attesa e rimborsi.",
+      "Limiti di spesa in vigore nel mese per valuta: budget, speso (solo uscite di tutti i giorni, classificate e contabilizzate: fisse e grosse escluse), residuo, superamento; a parte uscite da classificare, in attesa e rimborsi.",
     input: {
       month: { type: "string", required: false, description: "mese YYYY-MM; assente = mese di oggi" },
       currency: {
@@ -355,7 +358,7 @@ export const OPERATIONS: readonly OperationSpec[] = [
       },
     },
     run: (db, input, options) =>
-      queryBudgets(db, { month: month(input, options), currency: currency(input) }),
+      queryBudgets(db, { month: month(input, options), currency: currency(input), regole: options.regole }),
   },
   {
     name: "search",

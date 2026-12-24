@@ -29,6 +29,19 @@ const req = async (path: string, method = "GET") =>
   });
 
 describe("porta d'ingresso", () => {
+  it("icona e manifest senza login; pagina e service worker no", async () => {
+    const assets = {
+      "/icons/apple-touch-icon.png": { body: "png", type: "image/png" },
+      "/manifest.webmanifest": { body: "{}", type: "application/manifest+json" },
+      "/sw.js": { body: "//", type: "text/javascript" },
+    };
+    const senza = (path: string) => new Request(`https://cuore.esempio.workers.dev${path}`);
+    for (const p of ["/icons/apple-touch-icon.png", "/manifest.webmanifest"])
+      assert.equal((await handle(senza(p), deps({ assets }))).status, 200, p);
+    for (const p of ["/", "/sw.js", "/api/vetrina/stato"])
+      assert.equal((await handle(senza(p), deps({ assets }))).status, 403, p);
+  });
+
   it("Durable Object che lancia: 502 con un codice fisso, senza messaggio ne' traccia dell'errore", async () => {
     const r = await handle(
       await req("/api/vetrina/stato"),

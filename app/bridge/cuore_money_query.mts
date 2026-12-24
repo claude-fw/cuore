@@ -85,7 +85,7 @@ function minimal(op: string, r: QueryResponse): QueryResponse {
       data: {
         goals: d.goals,
         purchases: d.purchases.map((x) =>
-          pick(x, ["id", "title", "currency", "estimatedMinor", "priority", "status", "goalId"]),
+          pick(x, ["id", "title", "currency", "estimatedMinor", "priority", "status", "goalId", "transactionId"]),
         ),
       },
     };
@@ -167,9 +167,9 @@ type Db = Parameters<typeof runQuery>[0];
 export async function queryMoney(
   db: Db,
   today: string,
-  schema?: { expectedSchemaVersion: number },
+  opzioni: Pick<QueryOptions, "expectedSchemaVersion" | "regole"> = {},
 ): Promise<Rec> {
-  const q: QueryOptions = schema ? { today, expectedSchemaVersion: schema.expectedSchemaVersion } : { today };
+  const q: QueryOptions = { today, ...opzioni };
   const monthStart = `${today.slice(0, 8)}01`;
   const prevStart = monthStarts(today, 2)[0] as string;
   const plan: [string, Rec][] = [

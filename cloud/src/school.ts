@@ -146,6 +146,40 @@ function checkPage(doc: unknown, name: string, out: string[]): void {
     }
 }
 
+const HOUR = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** Orario settimanale facoltativo: stesse regole di `valid_timetable` del contratto Python. */
+function validTimetable(o: unknown): boolean {
+  if (!isObj(o) || !isObj(o.giorni) || Object.keys(o).some((k) => k !== "giorni" && k !== "ore"))
+    return false;
+  if ("ore" in o) {
+    const ore = o.ore;
+    if (!Array.isArray(ore) || ore.length < 1 || ore.length > 10) return false;
+    if (!ore.every((h) => Array.isArray(h) && h.length === 2 && h.every((x) => isStr(x) && HOUR.test(x))))
+      return false;
+    const flat = ore.flat() as string[];
+    if (flat.some((x, i) => i > 0 && x < (flat[i - 1] as string))) return false;
+  }
+  const giorni = Object.entries(o.giorni);
+  const text = (v: unknown, n: number) => isStr(v) && v.length > 0 && v.length <= n;
+  return (
+    giorni.length > 0 &&
+    giorni.every(
+      ([k, ore]) =>
+        /^[1-6]$/.test(k) &&
+        Array.isArray(ore) &&
+        ore.length > 0 &&
+        ore.length <= 10 &&
+        ore.every(
+          (h) =>
+            isObj(h) &&
+            Object.keys(h).sort().join() === "materia,nota" &&
+            text(h.materia, 40) &&
+            (h.nota === null || text(h.nota, 60)),
+        ),
+    )
+  );
+}
+
 /**
  * Validazione completa del feed ricevuto (gia' letto come JSON). Stesse regole di `validate_feed` del contratto
  * Python (app/bridge/cuore_school_contract.py) piu' lo schema chiuso dei campi ammessi.
@@ -191,6 +225,8 @@ export function checkSchoolFeed(feed: unknown): FeedCheck {
         p.push(`errori[${i}]: {ambito, codice ammesso, messaggio pubblico del codice} attesi`);
       else extraKeys(e, K.error, `errori[${i}]`, p);
     });
+  if ("orario" in feed && !validTimetable(feed.orario))
+    p.push("orario: giorni 1-6 con ore {materia, nota} attesi");
   const fr = feed.freschezza;
   if (!isObj(fr) || typeof fr.disponibile !== "boolean" || !FRESHNESS.has(fr.stato as string))
     p.push("freschezza: disponibile (booleano) e stato ammesso obbligatori");

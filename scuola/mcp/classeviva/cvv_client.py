@@ -187,6 +187,34 @@ class Client:
         self._ensure_login()
         return self._list("/students/%s/noticeboard" % self.student_id, "items")
 
+    def notice_text(self, code, pub_id):
+        """Testo di una comunicazione. ATTENZIONE: per ClasseViva equivale ad aprirla, quindi risulta LETTA.
+        Mai la variante con `/101` in fondo: accetta anche adesioni e firme."""
+        js = json.loads(self._bytes("POST", "/students/%s/noticeboard/read/%s/%s" % (self._sid(), code, pub_id), b"") or b"{}")
+        return ((js.get("item") or {}).get("text") or "").strip()
+
+    def notice_attachment(self, code, pub_id, num):
+        return self._bytes("GET", "/students/%s/noticeboard/attach/%s/%s/%s" % (self._sid(), code, pub_id, num))
+
+    def _sid(self):
+        self._ensure_login()
+        return self.student_id
+
+    def _bytes(self, method, path, body=None, limit=20 * 1024 * 1024):
+        """Risposta grezza (allegati)."""
+        req = urllib.request.Request(os.environ.get("CLASSEVIVA_BASE", BASE) + path, data=body, method=method, headers=dict(
+            self._profile, **{"Z-Auth-Token": self._token, "Content-Type": "application/json"}))
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                data = r.read(limit + 1)
+        except urllib.error.HTTPError as e:
+            raise CVError("%s %s -> HTTP %s" % (method, path.split("/noticeboard/")[-1], e.code))
+        except urllib.error.URLError as e:
+            raise CVError("Rete non raggiungibile: %s" % e.reason)
+        if len(data) > limit:
+            raise CVError("Allegato troppo grande")
+        return data
+
     def absences(self):
         self._ensure_login()
         return self._list("/students/%s/absences/details" % self.student_id, "events")

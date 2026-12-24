@@ -101,11 +101,19 @@ export interface AppDeps {
   readonly backupBucket?: BackupBucket;
   /** L1: Client ID ammessi sul ritiro dei backup (`ACCESS_SERVIZIO_BACKUP`, token `mac-backup`); vuoto = chiuso */
   readonly backupServiceIds?: readonly string[];
-  /** file statici della PWA (service worker, push.js, manifest, icone), serviti dopo Access come la pagina */
+  /** file statici della PWA (service worker, push.js, manifest, icone), serviti dopo Access come la pagina (tranne PUBBLICI) */
   readonly assets?: Readonly<Record<string, { body: string | ArrayBuffer | Uint8Array; type: string }>>;
   /** solo l'ingresso locale: segnala sulla pagina che l'accesso e' simulato */
   readonly decoratePage?: (html: string) => string;
 }
+
+/** file della PWA serviti anche senza login: solo il simbolo dell'app e il manifest, mai dati */
+export const PUBBLICI = new Set([
+  "/manifest.webmanifest",
+  "/icons/apple-touch-icon.png",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+]);
 
 function respond(
   status: number,
@@ -147,6 +155,11 @@ export async function handle(request: Request, deps: AppDeps): Promise<Response>
   const site = request.headers.get("Sec-Fetch-Site");
   if (site === "cross-site" || site === "same-site")
     return out(json(403, { errore: "richiesta_da_altro_sito" }));
+  // icona e manifest senza login (01/12): iPhone, iPad e Android li chiedono senza i cookie di Access, quindi dietro il
+  // login l'app sulla schermata Home restava senza simbolo. Nessun dato: in Access c'e' una regola Bypass solo per questi.
+  const pubblico =
+    request.method !== "POST" && PUBBLICI.has(url.pathname) ? deps.assets?.[url.pathname] : undefined;
+  if (pubblico !== undefined) return out(respond(200, pubblico.body as string, pubblico.type));
   // macchina (E3): identita' di servizio del Mac, mai quella del titolare; prima di ogni altra verifica
   if (request.method === "POST" && url.pathname === SCHOOL_PATH)
     return machinePush(request, deps.config, deps.keys, deps, {

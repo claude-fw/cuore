@@ -99,6 +99,30 @@ describe("regole (funzioni pure)", () => {
     assert.equal(evaluateRules(rules, facts("x", -500, "Bar Esempio")).kind, "unknown");
   });
 
+  it("una regola sul codice categoria del negozio (MCC) cerca dentro il tipo scritto dalla fonte", () => {
+    const mcc: RuleDef = {
+      id: "mcc-pasti",
+      priority: 50,
+      description: "MCC ristoranti",
+      when: { all: [{ field: "source_type", op: "contains", value: "MCC 5812" }] },
+      assign: { kind: "expense", category: "pasti", confidence: "high" },
+    };
+    const t = { ...facts("x", -900, "Pagamento"), source_type: "PMNT/CCRD MCC 5812" };
+    assert.equal(evaluateRules([mcc], t).categoryId, "pasti");
+    assert.equal(evaluateRules([mcc], { ...t, source_type: "PMNT/CCRD MCC 5411" }).kind, "unknown");
+    const file = {
+      schema: "cloud-finance-rules/1",
+      categories: [{ id: "pasti", name: "Pasti", parent: null, budget_group: null }],
+      rules: [mcc],
+    };
+    assert.equal(validateRuleFile(file).problems.length, 0);
+    const bad = {
+      ...file,
+      rules: [{ ...mcc, when: { all: [{ field: "currency", op: "contains", value: "E" }] } }],
+    };
+    assert.ok(validateRuleFile(bad).problems.length > 0, "contains resta vietato sugli altri campi esatti");
+  });
+
   it("validazione del file di regole", () => {
     assert.equal(validateRuleFile(DEMO_RULES).problems.length, 0);
     const bad = validateRuleFile({

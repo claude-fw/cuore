@@ -7,6 +7,21 @@ import { isIsoDate } from "../domain/text.ts";
 import { getAccount } from "./accounts.ts";
 import { auditStatement, reviewStatement } from "./audit.ts";
 
+/**
+ * Valori validi per un conto e un giorno. La banca si legge piu' volte al giorno e il saldo cambia: per ogni fonte
+ * automatica vale l'ultima lettura, non e' un conflitto. Restano da verificare i saldi diversi scritti a mano o di fonti
+ * diverse. `rows` in ordine di registrazione. (Limite: un saldo che nello stesso giorno torna al valore di prima non si
+ * riscrive, quindi resta quello intermedio fino alla lettura successiva.)
+ */
+export function currentValues(rows: readonly { balance_minor: number; source_id: string }[]): number[] {
+  const bySource = new Map<string, number>();
+  const manual: number[] = [];
+  for (const r of rows)
+    if (r.source_id === "manual") manual.push(r.balance_minor);
+    else bySource.set(r.source_id, r.balance_minor);
+  return [...new Set([...manual, ...bySource.values()])];
+}
+
 /** Saldo di fine giornata inserito a mano (fonte `manual`). Saldi diversi per la stessa data -> da verificare. */
 export async function addManualBalance(
   ctx: Ctx,

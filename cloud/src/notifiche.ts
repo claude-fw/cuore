@@ -3,6 +3,8 @@
  *
  * 1. Operazioni del ponte del Mac (`scritture.py`) portate nel cloud, stessi ingressi e uscite:
  *    `promemoria_stato`, `promemoria_imposta`, `appunti_stato`, `appunti_scrivi` → `POST /promemoria`
+ *    (e `imposta_spese`, solo online: limite del mese e spese fisse, `{tetto, fisse: [{n, v, scuola}]}`, che tornano nel feed Money
+ *    come `regole_spese`)
  *    `{op, input, richiesta}` → `{ok: true, risultato}` | 422 `{ok: false, errore: "non_valido", messaggio}`.
  *    Scritture: `requestId` obbligatorio; stesso id e stessa richiesta = stessa risposta con `ripetuta: true`; stesso id
  *    con richiesta diversa = 409 `requestId_gia_usato` (come il ponte, ma persistente: tabella `cloud_richieste`).
@@ -13,6 +15,7 @@
  *    worker: le ultime notifiche delle 12 ore, al massimo 5).
  */
 import type { Db } from "../../finance/src/db/types.ts";
+import { leggiRegoleSpese } from "../../finance/src/domain/spese.ts";
 import { aggiungi, stato as appuntiStato, NonValido } from "./appunti.ts";
 import { romaIso } from "./online.ts";
 import { appuntoSend, ConfigNonValida, readSettings, settingsStatus, updateSettings } from "./promemoria.ts";
@@ -27,7 +30,13 @@ export interface Reply {
 
 export const DISPOSITIVI_TABLE = `CREATE TABLE IF NOT EXISTS cloud_dispositivi (dispositivo TEXT PRIMARY KEY,
   nome TEXT NOT NULL, endpoint TEXT NOT NULL UNIQUE, creata TEXT NOT NULL, aggiornata TEXT NOT NULL) STRICT`;
-export const PROMEMORIA_OPS = ["promemoria_stato", "promemoria_imposta", "appunti_stato", "appunti_scrivi"];
+export const PROMEMORIA_OPS = [
+  "promemoria_stato",
+  "promemoria_imposta",
+  "appunti_stato",
+  "appunti_scrivi",
+  "imposta_spese",
+];
 const READ_OPS = ["promemoria_stato", "appunti_stato"];
 const REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{7,99}$/;
 const DEVICE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -55,6 +64,17 @@ async function fingerprint(op: string, input: unknown): Promise<string> {
 async function run(db: Db, op: string, i: Rec, rid: string | null, nowMs: number): Promise<unknown> {
   if (op === "promemoria_stato") return settingsStatus(db, nowMs);
   if (op === "promemoria_imposta") return updateSettings(db, i, nowMs);
+  if (op === "imposta_spese") {
+    const regole = leggiRegoleSpese(i);
+    if (regole === null) throw new NonValido("limite o spese fisse non validi");
+    await db.batch([
+      {
+        sql: "INSERT INTO cloud_impostazioni (chiave, valore) VALUES ('spese', ?) ON CONFLICT (chiave) DO UPDATE SET valore = excluded.valore",
+        params: [JSON.stringify(regole)],
+      },
+    ]);
+    return regole;
+  }
   if (op === "appunti_scrivi") return aggiungi(db, i, rid, new Date(nowMs));
   const st = await appuntiStato(db);
   const [settings] = await readSettings(db);

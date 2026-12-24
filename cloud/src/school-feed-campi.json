@@ -19,6 +19,7 @@
       "versione_motore",
       "data_riferimento",
       "materie",
+      "orario",
       "contratto",
       "scritture"
     ],

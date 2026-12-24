@@ -73,6 +73,18 @@ class Prototipo(unittest.TestCase):
                          ['"/api/events"', '"/api/money"', '"/api/promemoria"', '"/api/school"', '"/api/search?q=" + encodeURIComponent(q', '"/api/vetrina/stato"', "WRITE_URL"])
         self.assertIn('const WRITE_URL = PROVA ? "/api/prova/esegui" : "/api/scritture/esegui";', self.html)   # scritture: solo i due ponti
 
+    def test_solo_colori_ammessi(self):
+        """Regola del titolare (01/12): arancio, bianco, nero, grigi, rosso e verde; mai blu, giallo o viola."""
+        import colorsys
+        found = [tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)) for h in re.findall(r"#([0-9a-fA-F]{6})\b", self.html)]
+        found += [tuple(map(int, m)) for m in re.findall(r"rgb\((\d+) (\d+) (\d+)", self.html)]
+        self.assertGreater(len(found), 20)
+        for c in found:
+            h, _, sat = colorsys.rgb_to_hls(*[x / 255 for x in c])
+            hue = h * 360
+            ok = max(c) - min(c) <= 14 or hue <= 35 or hue >= 350 or 130 <= hue <= 165
+            self.assertTrue(ok, f"colore fuori dalle regole: rgb{c}, tinta {hue:.0f}")
+
     def test_sezioni_richieste(self):
         v = self.need_views()
         self.assertEqual(v["__sections"]["school"], ["oggi", "verifiche", "voti", "assenze", "materie", "materiali", "studio"])

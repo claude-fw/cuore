@@ -61,6 +61,17 @@ def subjects_path():
     return os.path.expanduser(os.environ.get(SUBJECTS_ENV, SUBJECTS_DEFAULT))
 
 
+def load_timetable(subjects_file):
+    """Orario delle lezioni scritto dal titolare: `orario.json` accanto all'istantanea delle materie (fuori dal repository).
+    Assente o non conforme = nessun orario nel feed, mai uno inventato."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(subjects_file)), "orario.json"), encoding="utf-8") as f:
+            o = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return o if K.valid_timetable(o) else None
+
+
 def load_subjects(path=None):
     """Istantanea delle materie. Formati ammessi: uscita di `cv_subjects` ({subjects: [{id, materia, chiave, docenti}]})
     o elenco già normalizzato del motore ([{id, desc, key, docenti, docenti_nomi}]). Nessuna rete."""
@@ -277,6 +288,9 @@ def _build_raw(registry_path, now, subjects_file, manual_path, pages):
         return feed
     feed["sola_lettura_verificata"] = True
     feed["materie"] = {s["key"]: s["desc"] for s in subjects if s.get("key")}
+    timetable = load_timetable(subjects_file)
+    if timetable is not None:
+        feed["orario"] = timetable
     return feed
 
 

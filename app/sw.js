@@ -1,6 +1,6 @@
 // Service worker minimale di CUORE: cache-izza SOLO gli asset statici della UI (per un uso offline di base).
 // Le risposte del ponte locale (/api/...) non vengono mai cache-izzate: i dati restano sempre letti dal ponte.
-const CACHE = "cuore-static-v22";
+const CACHE = "cuore-static-v29";
 const STATIC_ASSETS = ["/", "/index.html", "/manifest.webmanifest", "/sw.js", "/push.js"];
 
 self.addEventListener("install", (event) => {

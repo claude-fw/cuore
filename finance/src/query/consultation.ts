@@ -19,6 +19,7 @@ import { addMinor } from "../domain/money.ts";
 import type { Direction } from "../domain/obligations.ts";
 import { obligationsPosition, type PositionLine } from "../domain/obligations.ts";
 import { redactIdentifiers } from "../domain/redact.ts";
+import type { RegoleSpese } from "../domain/spese.ts";
 import type { BudgetGroup, CurrencySummary, SummaryKind } from "../domain/summary.ts";
 import { daysBetween, isIsoDate } from "../domain/text.ts";
 import {
@@ -1123,10 +1124,11 @@ export interface PurchaseItem {
   priority: number | null;
   status: "idea" | "planned" | "purchased" | "cancelled";
   goalId: string | null;
-  linkedToTransaction: boolean;
+  /** movimento con cui e' stato comprato (null = non collegato) */
+  transactionId: string | null;
 }
 
-/** Pianificazione dai servizi esistenti, in sola lettura; niente id di blocchi Notion o di movimenti. */
+/** Pianificazione dai servizi esistenti, in sola lettura; niente id di blocchi Notion. */
 export async function queryPlanning(db: Db): Promise<{ goals: GoalItem[]; purchases: PurchaseItem[] }> {
   const ctx = readCtx(db);
   const goals = await listGoalsWithProgress(ctx);
@@ -1152,7 +1154,7 @@ export async function queryPlanning(db: Db): Promise<{ goals: GoalItem[]; purcha
       priority: p.priority,
       status: p.status,
       goalId: p.goal_id,
-      linkedToTransaction: p.transaction_id !== null,
+      transactionId: p.transaction_id,
     })),
   };
 }
@@ -1219,7 +1221,7 @@ export async function queryManual(
 /** Budget del mese per valuta (servizio `budgetStatus`, stesse regole dei riepiloghi); senza valuta, quelle con budget. */
 export async function queryBudgets(
   db: Db,
-  input: { month: string; currency?: string },
+  input: { month: string; currency?: string; regole?: RegoleSpese },
 ): Promise<{ month: string; currencies: BudgetStatus[] }> {
   const ctx = readCtx(db);
   const list =
@@ -1229,6 +1231,6 @@ export async function queryBudgets(
           await ctx.db.all<{ currency: string }>("SELECT DISTINCT currency FROM budgets ORDER BY currency")
         ).map((r) => r.currency);
   const currencies: BudgetStatus[] = [];
-  for (const c of list) currencies.push(await budgetStatus(ctx, input.month, c));
+  for (const c of list) currencies.push(await budgetStatus(ctx, input.month, c, input.regole));
   return { month: input.month, currencies };
 }

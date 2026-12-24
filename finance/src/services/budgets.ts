@@ -8,6 +8,7 @@
  *   - solo movimenti contabilizzati, non esclusi, non annullati, nella valuta del budget, per data effettiva;
  *   - uscite = tipo effettivo `expense` + `fee`, in valore assoluto; categoria e gruppo solo da una classificazione
  *     decisa: nessuna categoria viene assegnata qui;
+ *   - solo le spese di tutti i giorni: le fisse e le grosse (domain/spese.ts) non consumano il budget;
  *   - rimborsi, movimenti in attesa e uscite non ancora classificate sono riportati A PARTE, non sommati: il budget
  *     dice quanto e' certo e quanto potrebbe ancora pesare.
  */
@@ -16,6 +17,7 @@ import { ValidationError } from "../context.ts";
 import { stmt } from "../db/types.ts";
 import { commitGuarded, readWriteSeq } from "../db/write.ts";
 import { addMinor, assertMinor, isSupportedCurrency } from "../domain/money.ts";
+import { gruppoSpesa, REGOLE_SPESE, type RegoleSpese } from "../domain/spese.ts";
 import { auditStatement } from "./audit.ts";
 import { EFFECTIVE_COLUMNS, EFFECTIVE_FROM } from "./effective.ts";
 
@@ -137,19 +139,28 @@ async function budgetsInForce(ctx: Ctx, month: string, currency: string): Promis
   return [...latest.values()].filter((r) => r.amount_minor !== null);
 }
 
-export async function budgetStatus(ctx: Ctx, month: string, currency: string): Promise<BudgetStatus> {
+export async function budgetStatus(
+  ctx: Ctx,
+  month: string,
+  currency: string,
+  regole: RegoleSpese = REGOLE_SPESE,
+): Promise<BudgetStatus> {
   if (!isMonth(month)) throw new ValidationError(`mese non valido: ${month} (AAAA-MM)`);
   const from = `${month}-01`;
   const to = `${nextMonth(month)}-01`;
   const items = await ctx.db.all<{
     status: string;
     amount_minor: number;
+    description: string;
+    in_lista: number;
     effective_kind: string;
     effective_category_id: string | null;
     effective_budget_group: string | null;
   }>(
     `SELECT * FROM (
-       SELECT t.status, t.amount_minor, t.currency, t.id, ${EFFECTIVE_COLUMNS} FROM ${EFFECTIVE_FROM}
+       SELECT t.status, t.amount_minor, t.currency, t.id, t.description,
+         t.id IN (SELECT transaction_id FROM planned_purchases WHERE status = 'purchased' AND transaction_id IS NOT NULL) AS in_lista,
+         ${EFFECTIVE_COLUMNS} FROM ${EFFECTIVE_FROM}
      ) WHERE currency = ? AND effective_date >= ? AND effective_date < ? AND excluded = 0
        AND id NOT IN (SELECT transaction_id FROM manual_voids)`,
     [currency, from, to],
@@ -176,6 +187,8 @@ export async function budgetStatus(ctx: Ctx, month: string, currency: string): P
       continue;
     }
     if (it.effective_kind === "expense" || it.effective_kind === "fee") {
+      const t = { amountMinor: it.amount_minor, testo: it.description, inLista: it.in_lista === 1 };
+      if (gruppoSpesa(t, regole) !== "normale") continue;
       spending.push({
         abs: Math.abs(it.amount_minor),
         category: it.effective_category_id,

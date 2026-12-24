@@ -11,6 +11,7 @@ import { type ReconcileResult, reconcile } from "../domain/reconcile.ts";
 import { isIsoDate } from "../domain/text.ts";
 import { getAccount } from "./accounts.ts";
 import { reviewStatement } from "./audit.ts";
+import { currentValues } from "./balances.ts";
 import { closeReviewStatement } from "./classification.ts";
 import { excludedTransactionIds } from "./links.ts";
 
@@ -43,12 +44,12 @@ export async function reconcileAccount(
   }
   const seq = await readWriteSeq(ctx.db);
   const observations = async (date: string) =>
-    (
-      await ctx.db.all<{ balance_minor: number }>(
-        "SELECT balance_minor FROM balance_observations WHERE account_id = ? AND as_of_date = ? AND kind = 'end_of_day'",
+    currentValues(
+      await ctx.db.all<{ balance_minor: number; source_id: string }>(
+        "SELECT balance_minor, source_id FROM balance_observations WHERE account_id = ? AND as_of_date = ? AND kind = 'end_of_day' ORDER BY created_at, id",
         [accountId, date],
-      )
-    ).map((r) => r.balance_minor);
+      ),
+    );
   const excluded = await excludedTransactionIds(ctx);
   const movements = (
     await ctx.db.all<{ id: string; amount_minor: number }>(

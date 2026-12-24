@@ -160,7 +160,7 @@ class Adattatore(unittest.TestCase):
         self.assertEqual((by[PURCHASE]["estimatedMinor"], by[PURCHASE]["goalId"]), (8000, g["id"]))
         self.assertIsNone(by["Idea SINTETICA"]["estimatedMinor"])                        # mancante, non zero
         for x in p["purchases"]:
-            self.assertEqual(set(x), CM.PURCHASE_FIELDS)                                # niente id di movimenti o Notion
+            self.assertEqual(set(x), CM.PURCHASE_FIELDS)                                # niente id di Notion
 
     def test_errore_parziale_spegne_solo_la_sezione(self):
         real = subprocess.run
@@ -455,7 +455,8 @@ class PonteEViste(unittest.TestCase):
         self.assertIn(PURCHASE, v["money/acquisti"])
         self.assertIn("stima mancante", v["money/acquisti"])               # mancante distinto da zero
         self.assertIn("senza stima, esclusi", v["money/acquisti"])         # e mai sommato come zero
-        self.assertIn("Necessità", v["money/budget"])
+        self.assertIn("Necessità", v["money/flussi"])
+        self.assertNotIn("-0,00", v["money/budget"])
         self.assertIn("Nomi e gruppi delle categorie", v["money/budget"])          # fonti con nomi leggibili
         self.assertIn("ultimo movimento contabilizzato", v["money/budget"])
         self.assertIn("Spesa alimentare", v["money/flussi"])
@@ -469,11 +470,11 @@ class PonteEViste(unittest.TestCase):
         self.assertIn("Crediti − debiti", v["money/patrimonio"])
         self.assertIn("non ancora registrati", v["money/patrimonio"])  # investimenti assenti: nessuna cifra unica (brief 06/11: meno scritte)
         self.assertIn("DATI DIMOSTRATIVI", v["school"])                   # School invariata (qui senza ponte)
-        # home (B2, 04/11): due campi School e Finance (prossima verifica; saldo e avvisi), riga Sistema; niente dettagli tecnici
+        # «Oggi» (stile Grafite, 03/12): striscia Speso/Saldo/Media, spesa del mese, ultimi movimenti e voti; niente dettagli tecnici
         h = v["home_entrambe"]
-        for w in ('data-route="school"', 'data-route="money"', "sui conti", "Sistema"):
+        for w in ('data-route="school/voti"', 'data-route="money/quadro"', 'data-route="money/saldi"', "Media voti", "Spesa del mese", "Ultimi movimenti", "Ultimi voti"):
             self.assertIn(w, h, w)
-        for bad in ("SINTETICO", "Conto DEMO", "undefined", "NaN", "Notion", "consultazione v1", "Ultimo giro del job"):
+        for bad in ("undefined", "NaN", "Notion", "consultazione v1", "Ultimo giro del job"):
             self.assertNotIn(bad, h, bad)
         self.assertIn("Dati dimostrativi", v["home"])                     # School senza ponte: dichiarato, non simulato
         sy = v["sistema"]                                                  # dettagli tecnici e azioni: in Sistema

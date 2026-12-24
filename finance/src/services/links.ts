@@ -127,6 +127,32 @@ export async function detectLinks(ctx: Ctx): Promise<DetectCounts> {
   return counts;
 }
 
+/**
+ * Conferma da soli i trasferimenti proposti tra conti dello STESSO istituto dichiarato (abbinamento univoco per
+ * importo e data, gia' garantito dal rilevamento). Tra istituti diversi o non dichiarati resta una proposta: importo
+ * e data non dimostrano un trasferimento tra conti propri (stessa politica di `confirmTransfers` nel piano).
+ */
+export async function confirmSafeTransfers(ctx: Ctx): Promise<number> {
+  const ids = await ctx.db.all<{ id: string }>(
+    `SELECT l.id FROM transaction_links l
+     JOIN transactions a ON a.id = l.from_txn_id JOIN transactions b ON b.id = l.to_txn_id
+     JOIN accounts aa ON aa.id = a.account_id JOIN accounts ab ON ab.id = b.account_id
+     WHERE l.type = 'transfer' AND l.status = 'proposed' AND l.origin = 'detector'
+       AND aa.institution_id IS NOT NULL AND aa.institution_id = ab.institution_id
+     ORDER BY l.created_at, l.id`,
+  );
+  let n = 0;
+  for (const { id } of ids) {
+    try {
+      await decideLink(ctx, id, "confirmed");
+      n += 1;
+    } catch (e) {
+      if (!(e instanceof ValidationError)) throw e; // es. collegato a un credito/debito: resta una proposta
+    }
+  }
+  return n;
+}
+
 export function listLinks(ctx: Ctx, status?: Link["status"]): Promise<Link[]> {
   return status === undefined
     ? ctx.db.all<Link>("SELECT * FROM transaction_links ORDER BY created_at, id")

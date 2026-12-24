@@ -67,6 +67,31 @@ async function read(mf: Mf, headers?: Record<string, string>): Promise<{ status:
 }
 
 describe("validazione del feed School (schema chiuso)", () => {
+  it("orario settimanale facoltativo: accettato se conforme, rifiutato altrimenti", () => {
+    const ore = [
+      { materia: "matematica", nota: null },
+      { materia: "italiano", nota: "letteratura" },
+    ];
+    assert.equal(checkSchoolFeed(feed({ orario: { giorni: { "1": ore, "5": ore } } })).ok, true);
+    const orari = [
+      ["08:00", "09:00"],
+      ["09:00", "10:00"],
+    ];
+    assert.equal(checkSchoolFeed(feed({ orario: { giorni: { "1": ore }, ore: orari } })).ok, true);
+    for (const orario of [
+      { giorni: { "1": ore }, ore: [["8:00", "9:00"]] },
+      { giorni: { "1": ore }, ore: [...orari].reverse() },
+      null,
+      {},
+      { giorni: {} },
+      { giorni: { "7": ore } },
+      { giorni: { "1": [] } },
+      { giorni: { "1": [{ materia: "matematica" }] } },
+      { giorni: { "1": ore }, altro: 1 },
+    ])
+      assert.equal(checkSchoolFeed(feed({ orario })).ok, false, JSON.stringify(orario));
+  });
+
   it("accetta il feed sintetico prodotto dal mittente del Mac", () => {
     const c = checkSchoolFeed(feed());
     assert.equal(c.ok, true, JSON.stringify(c));

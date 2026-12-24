@@ -47,6 +47,21 @@ class Adattatore(Base):
         self.assertTrue(f["freschezza"]["disponibile"])
         self.assertEqual(f["scritture"], {"registry": False, "classeviva": False, "classroom": False, "drive": False})
 
+    def test_orario_dal_file_del_titolare(self):
+        """`orario.json` accanto alle materie entra nel feed; assente o non conforme = nessun orario, mai uno inventato."""
+        import cuore_school_contract as K
+        self.assertNotIn("orario", self.feed(pages=("home",)))
+        path, ok = os.path.join(self.tmp, "orario.json"), {"giorni": {"1": [{"materia": "matematica", "nota": None}, {"materia": "italiano", "nota": "letteratura"}]}}
+        bad = [{"giorni": {}}, {"giorni": {"7": ok["giorni"]["1"]}}, {"giorni": {"1": []}}, {"giorni": {"1": [{"materia": ""}]}}, {"giorni": ok["giorni"], "altro": 1}, [], dict(ok, ore=[["8:00", "9:00"]]),
+               dict(ok, ore=[["09:00", "10:00"], ["08:00", "09:00"]])]
+        for o, atteso in [(ok, True), (dict(ok, ore=[["08:00", "09:00"], ["09:00", "10:00"]]), True)] + [(x, False) for x in bad]:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(o, f)
+            fd = self.feed(pages=("home",))
+            self.assertEqual("orario" in fd, atteso, o)
+            self.assertEqual(K.validate_feed(fd), [])
+        self.assertTrue(K.validate_feed(dict(fd, orario=bad[0])))
+
     def test_stesso_risultato_del_motore(self):
         import school_dashboard as SD
         f = self.feed(pages=("voti",))
@@ -244,7 +259,8 @@ class VisteReali(Base):
                     self.assertNotIn(w, html, (k, w))                       # nessun dato dimostrativo nelle viste reali
                 self.assertNotIn("undefined", html, k)
                 self.assertNotIn("NaN", html, k)
-        self.assertIn("Verifiche in programma", v["school/verifiche"])   # brief 06/11: niente note esplicative
+        for w in ("in programma", "Le prossime", "data-day="):                     # v26: striscia, calendario a colori, prossime
+            self.assertIn(w, v["school/verifiche"], w)
         self.assertIn("DATI DIMOSTRATIVI", v["money"])                    # Money resta dimostrativo
         self.assertNotIn("€", v["home"])
         self.assertIn("Dati reali non disponibili", v["errore"])

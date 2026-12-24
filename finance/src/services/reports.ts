@@ -7,6 +7,7 @@ import { ValidationError } from "../context.ts";
 import { convertMinor } from "../domain/money.ts";
 import { budgetShares, type CurrencySummary, type SummaryItem, summarize } from "../domain/summary.ts";
 import { isIsoDate } from "../domain/text.ts";
+import { currentValues } from "./balances.ts";
 import { EFFECTIVE_COLUMNS, EFFECTIVE_FROM, type EffectiveColumns, EXCLUDED_IDS_SQL } from "./effective.ts";
 
 export interface PeriodReport {
@@ -156,16 +157,12 @@ export async function liquidity(ctx: Ctx, asOf: string, baseCurrency?: string): 
       });
       continue;
     }
-    const values = [
-      ...new Set(
-        (
-          await ctx.db.all<{ balance_minor: number }>(
-            "SELECT balance_minor FROM balance_observations WHERE account_id = ? AND as_of_date = ?",
-            [a.id, last.d],
-          )
-        ).map((r) => r.balance_minor),
+    const values = currentValues(
+      await ctx.db.all<{ balance_minor: number; source_id: string }>(
+        "SELECT balance_minor, source_id FROM balance_observations WHERE account_id = ? AND as_of_date = ? ORDER BY created_at, id",
+        [a.id, last.d],
       ),
-    ];
+    );
     let balance = values.length === 1 ? (values[0] ?? null) : null;
     // Contanti: nessuna banca manda il saldo. Vale l'ultimo saldo indicato a mano piu' i movimenti segnati dopo
     // (spese, entrate, restituzioni), esclusi gli annullati e i doppioni.

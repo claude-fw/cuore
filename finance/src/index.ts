@@ -30,7 +30,7 @@ export {
   publishRuleSet,
   setClassification,
 } from "./services/classification.ts";
-export { decideLink, detectLinks, listLinks } from "./services/links.ts";
+export { confirmSafeTransfers, decideLink, detectLinks, listLinks } from "./services/links.ts";
 export {
   createCounterparty,
   createObligation,

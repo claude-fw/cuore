@@ -949,6 +949,8 @@ def render(summary):
     if summary.get("invio_cloud"):
         c = summary["invio_cloud"]
         lines.append("  invio al cloud: %s%s" % (c.get("esito"), " (%s)" % c["motivo"] if c.get("motivo") else ""))
+    if summary.get("file_scuola"):
+        lines.append("  file di scuola: " + ", ".join("%s %s" % kv for kv in summary["file_scuola"].items()))
     return "\n".join(lines)
 
 
@@ -1051,6 +1053,10 @@ def main(argv=None, deps=None):
             cloud = cloud_push_step(args.state_dir or default_state_dir(), args.db, log)
             if cloud is not None:
                 summary["invio_cloud"] = cloud
+            import school_files as SF                              # facoltativo: senza file-scuola.json non fa nulla
+            files = SF.job_step(args.state_dir or default_state_dir(), args.db, log)
+            if files is not None:
+                summary["file_scuola"] = files
     except KeyboardInterrupt:
         log("interrotto")
         print("interrotto: ogni tipo gia' scritto e' una transazione completa; rilancia il job", file=sys.stderr)

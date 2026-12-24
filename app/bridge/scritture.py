@@ -40,7 +40,8 @@ MAX_BODY = 64 * 1024
 TIMEOUT_S = 120
 FINANCE_OPS = ("consulta", "aggiungi_manuale", "correggi_manuale", "annulla_manuale", "storico_manuale", "imposta_budget",
                "stato_budget", "rileva_abbinamenti", "conferma_abbinamento", "rifiuta_abbinamento", "revoca_abbinamento",
-               "crea_conto", "classifica", "aggiungi_acquisto", "segna_acquisto")
+               "crea_conto", "classifica", "aggiungi_acquisto", "segna_acquisto",
+               "crea_obiettivo", "versa_obiettivo", "stato_obiettivo")
 SCHOOL_OPS = ("school_stato", "school_scrivi")
 PROMEMORIA_OPS = ("promemoria_stato", "promemoria_imposta", "appunti_stato", "appunti_scrivi")
 LOCAL_OPS = SCHOOL_OPS + PROMEMORIA_OPS          # eseguite da Python, non da Node

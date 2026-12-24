@@ -213,7 +213,9 @@ function validateCondition(c: unknown, at: string, p: (m: string) => void): void
     p(`${at}: operatore ${op} valido solo per amount_minor e date`);
     return;
   }
-  if (isExact && op !== "equals" && op !== "one_of") p(`${at}: per ${field} solo equals o one_of`);
+  const textLike = field === "source_type" && op === "contains"; // es. "MCC 5812" dentro il tipo scritto dalla fonte
+  if (isExact && op !== "equals" && op !== "one_of" && !textLike)
+    p(`${at}: per ${field} solo equals o one_of`);
   if (op === "one_of") {
     if (
       !Array.isArray(c.value) ||

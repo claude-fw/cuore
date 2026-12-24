@@ -5,8 +5,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { stmt } from "../../finance/src/db/types.ts";
+import { importFile } from "../../finance/src/import/importer.ts";
 import { createAccount } from "../../finance/src/services/accounts.ts";
 import { addManualBalance } from "../../finance/src/services/balances.ts";
+import { liquidity } from "../../finance/src/services/reports.ts";
 import type { AccountDataSource } from "../../finance/src/sync/source.ts";
 import { setupWithAccounts } from "../../finance/test/helpers.ts";
 import {
@@ -88,6 +90,72 @@ describe("banca nel cloud", () => {
       "conto: il consenso scade fra 9 giorni",
       "conto: consenso scaduto, va rinnovato in banca",
     ]);
+  });
+
+  it("piu' letture nello stesso giorno: vale l'ultimo saldo, il totale resta calcolabile", async () => {
+    const env = await setupWithAccounts();
+    const banca = {
+      config: { appId: "app", conti: [{ conto: "conto", uid: "u1", scadenza: null }] },
+      chiave: "x",
+    };
+    let saldo = "10.00";
+    const fonte = new BancaFinta();
+    fonte.balances = async () => [
+      {
+        balance_type: "ITAV",
+        reference_date: "2026-11-04",
+        balance_amount: { amount: saldo, currency: "EUR" },
+      },
+    ];
+    const ora = env.ctx.now;
+    const leggi = async (at: string) => {
+      env.ctx.now = () => at;
+      await sincronizzaBanca(env.ctx, banca, "2026-11-04", fonte);
+      env.ctx.now = ora;
+      return (await liquidity(env.ctx, "2026-11-04")).find((l) => l.accountId === "conto");
+    };
+    assert.equal((await leggi("2026-11-04T10:00:00.000Z"))?.balanceMinor, 1000);
+    saldo = "6.25";
+    const dopo = await leggi("2026-11-04T19:00:00.000Z");
+    assert.deepEqual([dopo?.certainty, dopo?.balanceMinor], ["observed", 625]);
+    const n = await env.db.first<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM review_items WHERE kind = 'balance_conflict'",
+    );
+    assert.equal(n?.n, 0, "una lettura piu' recente non e' un conflitto da verificare");
+    // due saldi scritti a mano, o di fonti diverse, per lo stesso giorno restano da verificare
+    await addManualBalance(env.ctx, "conto", "2026-11-04", 700);
+    const l = (await liquidity(env.ctx, "2026-11-04")).find((x) => x.accountId === "conto");
+    assert.equal(l?.certainty, "conflict");
+  });
+
+  it("salvadanaio: un passaggio arrivato dopo la stima del suo giorno non si perde", async () => {
+    const env = await setupWithAccounts();
+    await createAccount(env.ctx, {
+      id: "salvadanaio",
+      name: "Salvadanaio DEMO",
+      type: "savings",
+      currency: "EUR",
+      holderRole: "owner",
+    });
+    await addManualBalance(env.ctx, "salvadanaio", "2026-11-09", 10000);
+    const passaggio = (id: string, giorno: string) =>
+      importFile(env.ctx, {
+        accountId: "conto",
+        parserId: "cloud-finance-csv",
+        fileName: `${id}.csv`,
+        content: new TextEncoder().encode(
+          [
+            "transaction_id,transaction_date,booking_date,status,amount,currency,description,counterparty,original_amount,original_currency",
+            `${id},${giorno},${giorno},booked,-5.00,EUR,A conto deposito senza vincoli,,,`,
+          ].join("\n"),
+        ),
+      });
+    await passaggio("p1", "2026-11-11");
+    await specchiaDeposito(env.ctx, "conto", "salvadanaio", "2026-11-11");
+    await passaggio("p2", "2026-11-11"); // fatto la sera, dopo l'ultima lettura del giorno
+    await specchiaDeposito(env.ctx, "conto", "salvadanaio", "2026-11-12");
+    const l = (await liquidity(env.ctx, "2026-11-12")).find((x) => x.accountId === "salvadanaio");
+    assert.equal(l?.balanceMinor, 11000, "100,00 + 5,00 + 5,00");
   });
 
   it("salvadanaio non condiviso: i passaggi del conto si ricopiano una volta sola e il saldo si stima", async () => {

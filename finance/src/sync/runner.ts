@@ -18,7 +18,8 @@
  */
 import type { Ctx } from "../context.ts";
 import { type ImportReport, importFile } from "../import/importer.ts";
-import { type DetectCounts, detectLinks } from "../services/links.ts";
+import { classifyTransactions, loadRuleSet } from "../services/classification.ts";
+import { confirmSafeTransfers, type DetectCounts, detectLinks } from "../services/links.ts";
 import {
   encodePayload,
   OPEN_BANKING_PARSER_ID,
@@ -209,7 +210,12 @@ export async function syncAccount(ctx: Ctx, o: SyncOptions): Promise<SyncReport>
   const changed =
     r.status === "committed" && r.counts.created + r.counts.updated + r.counts.balancesCreated > 0;
   report.status = changed ? "importata" : "nessun_dato_nuovo";
-  if (changed && r.counts.created > 0 && (o.detect ?? true)) report.links = await detectLinks(ctx);
+  if (changed && r.counts.created > 0 && (o.detect ?? true)) {
+    report.links = await detectLinks(ctx);
+    await confirmSafeTransfers(ctx);
+  }
+  // movimenti nuovi o cambiati: subito le regole pubblicate (senza regole restano da classificare)
+  if (changed && (await loadRuleSet(ctx)) !== null) await classifyTransactions(ctx);
   return report;
 }
 

@@ -15,7 +15,10 @@ Sicurezza:
   - il refresh token passa al Keychain via `security -i` (stdin), non da riga di comando (non visibile in `ps`);
   - prima del consenso si fa una prova (scrittura/lettura/cancellazione) sul Keychain, cosi' un problema locale non
     viene scoperto DOPO aver ottenuto il token;
-  - client id/secret: stesso servizio del probe (`cloud.classroom-probe`).
+  - client id/secret: stesso servizio del probe (`cloud.classroom-probe`);
+  - `authorize --drive` chiede SOLO la lettura di Google Drive (allegati di Classroom, school_files.py) e tiene un refresh
+    token a parte: se la scuola la rifiuta, Classroom continua a funzionare. Per questo qui non si revoca mai: la revoca
+    di Google toglie tutti i permessi dell'app, compresi quelli di Classroom.
 """
 from __future__ import annotations
 
@@ -44,6 +47,8 @@ ALLOWED_SCOPES = {
     "announcements": "https://www.googleapis.com/auth/classroom.announcements.readonly",
     "topics": "https://www.googleapis.com/auth/classroom.topics.readonly",
 }
+DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
+DRIVE_ACCOUNT = "refresh_token_drive"        # voce del Keychain (stesso servizio), separata da "refresh_token"
 # Coppie di scope EQUIVALENTI (stesso permesso, due nomi). Google li mostra come un'unica voce nel consenso e nel token
 # ne restituisce uno solo: chiesti entrambi, arriva solo `student-submissions.me.readonly`. Fuori da queste coppie il
 # confronto resta letterale. Lo scope e' comunque verificato con una chiamata reale (verify_coursework).
@@ -135,7 +140,7 @@ def _oauth_error(status, payload):
 
 
 # ------------------------------------------------------------ token provider
-def token_provider(keychain=None, post=_post, endpoints=ENDPOINTS, clock=time.monotonic):
+def token_provider(keychain=None, post=_post, endpoints=ENDPOINTS, clock=time.monotonic, account="refresh_token"):
     """provider(force_refresh=False) -> access token. Access token in memoria (mai su disco), rinnovato dal refresh token."""
     kc = keychain or MacKeychain()
     state = {"token": None, "exp": 0.0}
@@ -143,10 +148,11 @@ def token_provider(keychain=None, post=_post, endpoints=ENDPOINTS, clock=time.mo
     def provider(force_refresh=False):
         if not force_refresh and state["token"] and clock() < state["exp"] - 60:
             return state["token"]
-        rt = kc.get(TOKEN_SERVICE, "refresh_token")
+        rt = kc.get(TOKEN_SERVICE, account)
         cid, csec = kc.get(PROBE_SERVICE, "client_id"), kc.get(PROBE_SERVICE, "client_secret")
         if not rt:
-            raise AuthError("no_refresh_token", "Classroom non autorizzato: esegui `python3 cls_auth.py authorize`")
+            raise AuthError("no_refresh_token", "%s non autorizzato: esegui `python3 cls_auth.py authorize%s`"
+                            % (("Drive", " --drive") if account == DRIVE_ACCOUNT else ("Classroom", "")))
         if not (cid and csec):
             raise AuthError("no_client", "client id/secret mancanti nel Keychain (servizio %s)" % PROBE_SERVICE)
         status, tok = post(endpoints["token"], {"client_id": cid, "client_secret": csec, "refresh_token": rt,
@@ -158,7 +164,7 @@ def token_provider(keychain=None, post=_post, endpoints=ENDPOINTS, clock=time.mo
                     if kind == "invalid_grant" else "")
             raise AuthError(kind, "rinnovo token non riuscito: %s%s" % (_oauth_error(status, tok), hint))
         if tok.get("refresh_token") and tok["refresh_token"] != rt:
-            kc.set(TOKEN_SERVICE, "refresh_token", tok["refresh_token"])
+            kc.set(TOKEN_SERVICE, account, tok["refresh_token"])
         state["token"] = tok["access_token"]
         state["exp"] = clock() + float(tok.get("expires_in") or 300)
         provider.last_scope = tok.get("scope")
@@ -235,10 +241,14 @@ def verify_coursework(access_token, transport=None, sleep=time.sleep):
 
 
 def authorize(account, names=tuple(ALLOWED_SCOPES), keychain=None, out=print, open_url=None, timeout=180,
-              post=_post, endpoints=ENDPOINTS, transport=None):
+              post=_post, endpoints=ENDPOINTS, transport=None, drive=False):
     """Consenso (browser) -> refresh token nel Keychain. Ritorna un dict d'esito; non stampa mai token/secret."""
     kc = keychain or MacKeychain()
-    scopes = resolve_scopes(names)
+    scopes = [DRIVE_SCOPE] if drive else resolve_scopes(names)
+
+    def undo(token):
+        if not drive:                       # con --drive la revoca spegnerebbe anche Classroom
+            post(endpoints["revoke"], {"token": token})
     cid, csec = kc.get(PROBE_SERVICE, "client_id"), kc.get(PROBE_SERVICE, "client_secret")
     if not (cid and csec):
         out("ERRORE: client id/secret mancanti nel Keychain: esegui prima setup_keychain.sh del probe.")
@@ -296,28 +306,28 @@ def authorize(account, names=tuple(ALLOWED_SCOPES), keychain=None, out=print, op
     missing, extra = compare_scopes(scopes, granted)
     if missing or extra:
         out("ESITO: scope concessi diversi da quelli richiesti (concessi: %s; mancanti: %s; non previsti: %s). "
-            "Non salvo nulla e revoco." % (", ".join(granted), ", ".join(missing) or "-", ", ".join(extra) or "-"))
-        post(endpoints["revoke"], {"token": rt or tok["access_token"]})
+            "Non salvo nulla." % (", ".join(granted), ", ".join(missing) or "-", ", ".join(extra) or "-"))
+        undo(rt or tok["access_token"])
         return {"ok": False, "outcome": "scope_mismatch", "granted": granted, "missing": missing, "extra": extra}
     aliased = sorted(set(scopes) - set(granted))
     if aliased:
         out("Nota: Google ha restituito un alias equivalente per: " + ", ".join(aliased))
     if not rt:
         out("ESITO: Google non ha restituito un refresh token: nulla salvato.")
-        post(endpoints["revoke"], {"token": tok["access_token"]})
+        undo(tok["access_token"])
         return {"ok": False, "outcome": "no_refresh_token"}
     if ALLOWED_SCOPES["coursework"] in scopes:
         ok, msg = verify_coursework(tok["access_token"], transport=transport)
         out("Verifica reale: " + msg)
         if not ok:
             out("ESITO: verifica courseWork.list fallita: non salvo nulla e revoco.")
-            post(endpoints["revoke"], {"token": rt})
+            undo(rt)
             return {"ok": False, "outcome": "coursework_check_failed", "granted": granted, "detail": msg}
     try:
-        kc.set(TOKEN_SERVICE, "refresh_token", rt)
+        kc.set(TOKEN_SERVICE, DRIVE_ACCOUNT if drive else "refresh_token", rt)
     except AuthError as e:
         out("ESITO: salvataggio nel Keychain fallito (%s): revoco il token." % e)
-        post(endpoints["revoke"], {"token": rt})
+        undo(rt)
         return {"ok": False, "outcome": "keychain_error"}
     out("ESITO: AUTORIZZATO. Refresh token salvato nel Keychain (servizio %s). Nessun token mostrato o scritto su file." % TOKEN_SERVICE)
     return {"ok": True, "outcome": "authorized", "granted": granted}
@@ -328,6 +338,7 @@ def status(keychain=None, online=False, out=print, post=_post, endpoints=ENDPOIN
     have = {"client_id": bool(kc.get(PROBE_SERVICE, "client_id")), "client_secret": bool(kc.get(PROBE_SERVICE, "client_secret")),
             "refresh_token": bool(kc.get(TOKEN_SERVICE, "refresh_token"))}
     out("Keychain: " + " · ".join("%s %s" % (k, "OK" if v else "MANCANTE") for k, v in have.items()))
+    out("Drive (facoltativo): %s" % ("autorizzato" if kc.get(TOKEN_SERVICE, DRIVE_ACCOUNT) else "non autorizzato"))
     res = {"keychain": have}
     if online and have["refresh_token"]:
         p = token_provider(kc, post=post, endpoints=endpoints)
@@ -343,14 +354,17 @@ def status(keychain=None, online=False, out=print, post=_post, endpoints=ENDPOIN
 
 def revoke(keychain=None, out=print, post=_post, endpoints=ENDPOINTS):
     kc = keychain or MacKeychain()
-    rt = kc.get(TOKEN_SERVICE, "refresh_token")
-    if not rt:
+    present = [(a, kc.get(TOKEN_SERVICE, a)) for a in ("refresh_token", DRIVE_ACCOUNT)]
+    present = [(a, rt) for a, rt in present if rt]
+    if not present:
         out("Nessun refresh token nel Keychain: niente da revocare.")
         return {"ok": True, "revoked": False}
-    st, _ = post(endpoints["revoke"], {"token": rt})
-    deleted = kc.delete(TOKEN_SERVICE, "refresh_token")
-    out("Revoca presso Google: %s · Keychain: %s" % ("OK" if st == 200 else "HTTP %s" % st, "cancellato" if deleted else "NON cancellato"))
-    return {"ok": st == 200 and deleted, "revoked": st == 200, "deleted": deleted}
+    # la prima revoca toglie tutti i permessi dell'app: per la seconda Google puo' rispondere 400 (token gia' non valido)
+    st = [post(endpoints["revoke"], {"token": rt})[0] for _, rt in present]
+    revoked = st[0] == 200 and all(x in (200, 400) for x in st)
+    deleted = all([kc.delete(TOKEN_SERVICE, a) for a, _ in present])
+    out("Revoca presso Google: %s · Keychain: %s" % ("OK" if revoked else "HTTP %s" % st, "cancellato" if deleted else "NON cancellato"))
+    return {"ok": revoked and deleted, "revoked": revoked, "deleted": deleted}
 
 
 def main(argv=None):
@@ -359,6 +373,7 @@ def main(argv=None):
     a = sub.add_parser("authorize")
     a.add_argument("--account", required=True)
     a.add_argument("--scopes", default=",".join(ALLOWED_SCOPES), help="sottoinsieme di: " + ",".join(ALLOWED_SCOPES))
+    a.add_argument("--drive", action="store_true", help="chiede solo la lettura di Google Drive (token separato)")
     a.add_argument("--timeout", type=int, default=180)
     s = sub.add_parser("status")
     s.add_argument("--online", action="store_true", help="prova davvero il rinnovo del token")
@@ -366,7 +381,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     try:
         if args.cmd == "authorize":
-            return 0 if authorize(args.account, [x for x in args.scopes.split(",") if x], timeout=args.timeout)["ok"] else 1
+            return 0 if authorize(args.account, [x for x in args.scopes.split(",") if x], timeout=args.timeout,
+                                  drive=args.drive)["ok"] else 1
         if args.cmd == "status":
             status(online=args.online)
             return 0
